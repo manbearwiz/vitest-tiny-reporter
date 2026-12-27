@@ -68,5 +68,6 @@ jobs:
         working-directory: e2e
         run: |
           reporter="$PWD/../dist/vitest-tiny-reporter.js"
-          diff -u expected-mixed.txt <(npx vitest run --no-color --reporter="$reporter")
+          diff -u expected-mixed.txt <(npx vitest run --no-color --reporter="$reporter" mixed passing)
+          diff -u expected-broken.txt <(npx vitest run --no-color --reporter="$reporter" broken)
           diff -u expected-passing.txt <(npx vitest run --no-color --reporter="$reporter" passing)
