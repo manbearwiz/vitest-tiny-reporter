@@ -21,6 +21,9 @@ const createTestModule = (
     },
   }) as unknown as TestModule;
 
+const failHeadline = (message: string) =>
+  `${c.red(c.bold(c.inverse(' \u2716 FAIL ')))} ${c.red(message)}`;
+
 const mockVitestContext = {
   logger: {
     log: vi.fn(),
@@ -53,6 +56,7 @@ describe('TinyReporter', () => {
           ),
         ],
         [],
+        'passed',
       );
 
       expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
@@ -75,6 +79,7 @@ describe('TinyReporter', () => {
           ),
         ],
         [],
+        'failed',
       );
 
       expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
@@ -94,6 +99,11 @@ describe('TinyReporter', () => {
         Array.from({ length: errorCount }, (_, i) => ({
           message: `Error ${i + 1}`,
         })),
+        'failed',
+      );
+
+      expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
+        failHeadline(`${errorCount} error${errorCount > 1 ? 's' : ''}`),
       );
 
       expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
@@ -104,7 +114,7 @@ describe('TinyReporter', () => {
   );
 
   it('should show "no tests" when empty', () => {
-    reporter.onTestRunEnd([], []);
+    reporter.onTestRunEnd([], [], 'passed');
 
     expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
       expect.stringContaining('Test Files'),
@@ -124,6 +134,7 @@ describe('TinyReporter', () => {
         ]),
       ],
       [],
+      'passed',
     );
 
     const testSummaryCall = mockVitestContext.logger.log.mock.calls.find(
@@ -148,6 +159,7 @@ describe('TinyReporter', () => {
         createTestModule('skipped'),
       ],
       [],
+      'failed',
     );
 
     expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
@@ -170,5 +182,74 @@ describe('TinyReporter', () => {
         c.gray('1 todo'),
       ].join(c.dim(' | ')) + c.gray(' (6)'),
     );
+  });
+
+  it.each([
+    {
+      name: 'a file fails to load',
+      modules: [createTestModule('failed')],
+      reason: 'failed',
+      message: '1 test file failed',
+    },
+    {
+      name: 'hooks fail around passing and skipped tests',
+      modules: [
+        createTestModule('failed', [{ state: 'passed' }]),
+        createTestModule('failed', [{ state: 'skipped' }]),
+        createTestModule('passed', [{ state: 'passed' }]),
+      ],
+      reason: 'failed',
+      message: '2 test files failed',
+    },
+    {
+      name: 'the run is interrupted',
+      modules: [
+        createTestModule('passed', [{ state: 'passed' }]),
+        createTestModule('queued'),
+      ],
+      reason: 'interrupted',
+      message: 'Test run interrupted',
+    },
+    {
+      name: 'files never finish',
+      modules: [createTestModule('pending'), createTestModule('queued')],
+      reason: 'failed',
+      message: '2 test files did not finish',
+    },
+    {
+      name: 'no test files are found',
+      modules: [],
+      reason: 'failed',
+      message: 'No test files found',
+    },
+  ] as const)(
+    'should report FAIL when $name',
+    ({ modules, reason, message }) => {
+      reporter.onTestRunEnd(modules, [], reason);
+
+      expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
+        failHeadline(message),
+      );
+      expect(process.exitCode).toBe(1);
+    },
+  );
+
+  it('should report PASS after a failed run in watch mode on Vitest 3.0', () => {
+    reporter.onTestRunEnd(
+      [createTestModule('passed', [{ state: 'passed' }])],
+      [],
+      'failed',
+    );
+
+    expect(mockVitestContext.logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('All tests passed'),
+    );
+  });
+
+  it('should keep an exit code that is already set', () => {
+    process.exitCode = 130;
+    reporter.onTestRunEnd([], [], 'interrupted');
+
+    expect(process.exitCode).toBe(130);
   });
 });
